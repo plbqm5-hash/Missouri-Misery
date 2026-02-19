@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Missouri Misery</title>
+  <style>
+    *{margin:0;padding:0;box-sizing:border-box;}
+    body{background:#000;display:flex;align-items:center;justify-content:center;min-height:100vh;overflow:hidden;}
+    canvas{display:block;cursor:pointer;}
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+
+const canvas=document.getElementById('c'),ctx=canvas.getContext('2d'),DPR=window.devicePixelRatio||1;
+const W=900,H=680;
+canvas.width=W*DPR;canvas.height=H*DPR;canvas.style.width=W+'px';canvas.style.height=H+'px';ctx.scale(DPR,DPR);
+
+const GOLD='#F1B82D',DARK_GOLD='#A07808',BLACK='#000',WHITE='#FFF',
+  KY_BLUE='#0032A0',KY_LIGHT='#4A7FE0',LT_GRAY='#AAA',RED='#CC1414',
+  GREEN='#1EA040',SKIN='#F5C5A3',DARK_BG='#0d1117',FIELD_GREEN='#2d8a2d',SUITE_BG='#1a1f2e';
+
+const FY=55,FH=260,EZ=80,PFX=EZ,PFW=W-EZ*2,SY=FY+FH,SH=H-SY;
+const SLx=320,SRx=876,SlY=SY+SH*0.72;
+const TIME_LIMIT=5;
+
+let state,round,score,mizzouSc,kySc,stateStart,sliderPos,sliderDir,sliderSpd,
+    tgtL,tgtR,tgtW,nameBuf,lb,scoreAnimT,flashAlpha;
+
+function initGame(){round=0;score=0;mizzouSc=7;kySc=0;sliderPos=SLx;sliderDir=1;sliderSpd=4;tgtL=0;tgtR=0;tgtW=150;flashAlpha=0;scoreAnimT=-1;}
+function loadLB(){try{return JSON.parse(localStorage.getItem('mmLB5')||'[]');}catch{return[];}}
+function saveLB(l){localStorage.setItem('mmLB5',JSON.stringify(l));}
+function addToLB(l,n,sc){l.push({name:n,score:sc});l.sort((a,b)=>b.score-a.score);return l.slice(0,10);}
+function saveScore(name){lb=addToLB(lb,name||'Anonymous',score);saveLB(lb);}
+
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function ct(txt,col,x,y,sz,bold,shadow){ctx.font=(bold?'bold ':'')+sz+'px Arial';ctx.textAlign='center';ctx.textBaseline='middle';if(shadow){ctx.fillStyle='rgba(0,0,0,0.75)';ctx.fillText(txt,x+3,y+3);}ctx.fillStyle=col;ctx.fillText(txt,x,y);}
+function lerp(a,b,t){return a+(b-a)*t;}
+function ease(t){return t<0.5?2*t*t:1-Math.pow(-2*t+2,2)/2;}
+
+// Crowd
+const CROWD=[];
+for(let i=0;i<240;i++)CROWD.push({x:Math.random()*W,row:Math.floor(Math.random()*5),c:Math.random()<0.45?GOLD:Math.random()<0.3?KY_BLUE:['#fff','#555','#888','#c00'][Math.floor(Math.random()*4)],wave:Math.random()*Math.PI*2});
+function drawCrowd(t){ctx.fillStyle='#1a1a2a';ctx.fillRect(0,0,W,FY);CROWD.forEach(p=>{const y=8+p.row*10+Math.sin(t/900+p.wave)*1.5;ctx.fillStyle=p.c;ctx.beginPath();ctx.arc(p.x,y,4,0,Math.PI*2);ctx.fill();});[[130,5],[350,3],[560,3],[770,5]].forEach(([lx,lr])=>{const g=ctx.createRadialGradient(lx,FY,0,lx,FY,80);g.addColorStop(0,'rgba(255,255,200,0.28)');g.addColorStop(1,'rgba(255,255,200,0)');ctx.fillStyle=g;ctx.beginPath();ctx.arc(lx,FY,80,0,Math.PI*2);ctx.fill();ctx.fillStyle='#ffffcc';ctx.beginPath();ctx.arc(lx,FY+2,lr,0,Math.PI*2);ctx.fill();});}
+function drawField(){ctx.fillStyle=FIELD_GREEN;ctx.fillRect(0,FY,W,FH);for(let i=0;i<10;i++){if(i%2===0){ctx.fillStyle='rgba(0,0,0,0.06)';ctx.fillRect(PFX+i*(PFW/10),FY,PFW/10,FH);}}ctx.fillStyle='#111';ctx.fillRect(0,FY,EZ,FH);ctx.fillStyle=KY_BLUE;ctx.fillRect(W-EZ,FY,EZ,FH);ctx.save();ctx.translate(EZ/2,FY+FH/2);ctx.rotate(-Math.PI/2);ct('MIZZOU',GOLD,0,0,14,true);ctx.restore();ctx.save();ctx.translate(W-EZ/2,FY+FH/2);ctx.rotate(Math.PI/2);ct('KENTUCKY',WHITE,0,0,12,true);ctx.restore();for(let i=1;i<=9;i++){const x=PFX+i*(PFW/10);ctx.strokeStyle=i===5?'rgba(255,255,255,0.9)':'rgba(255,255,255,0.5)';ctx.lineWidth=i===5?2.5:1.5;ctx.beginPath();ctx.moveTo(x,FY+4);ctx.lineTo(x,FY+FH-4);ctx.stroke();const yn=(i<=5)?i*10:(10-i)*10;ctx.font='bold 10px Arial';ctx.textAlign='center';ctx.fillStyle='rgba(255,255,255,0.45)';ctx.fillText(yn,x,FY+16);ctx.fillText(yn,x,FY+FH-10);}ctx.strokeStyle='rgba(255,255,255,0.8)';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(EZ,FY);ctx.lineTo(EZ,FY+FH);ctx.stroke();ctx.beginPath();ctx.moveTo(W-EZ,FY);ctx.lineTo(W-EZ,FY+FH);ctx.stroke();ctx.strokeStyle='rgba(255,255,255,0.3)';ctx.lineWidth=2;ctx.strokeRect(0,FY,W,FH);}
+function drawPlayer(x,y,team,angle){ctx.save();ctx.translate(x,y);if(angle)ctx.rotate(angle);const jc=team==='mizzou'?'#111':KY_BLUE,hc=team==='mizzou'?GOLD:WHITE,sc=team==='mizzou'?GOLD:KY_LIGHT;ctx.fillStyle='rgba(0,0,0,0.2)';ctx.beginPath();ctx.ellipse(1,2,9,6,0,0,Math.PI*2);ctx.fill();ctx.fillStyle=jc;ctx.beginPath();ctx.ellipse(0,0,7,9,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle=sc;ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle=hc;ctx.beginPath();ctx.ellipse(0,-7,6,6,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle=jc;ctx.lineWidth=1;ctx.stroke();ctx.fillStyle='rgba(0,0,0,0.35)';ctx.beginPath();ctx.ellipse(0,-5,4,2,0,0,Math.PI*2);ctx.fill();ctx.restore();}
+const MZF=[{dx:-60,dy:0},{dx:-75,dy:-60},{dx:-75,dy:60},{dx:-100,dy:-80},{dx:-100,dy:80},{dx:-120,dy:-100},{dx:-120,dy:100},{dx:-140,dy:-70},{dx:-140,dy:70},{dx:-155,dy:-30},{dx:-155,dy:30}];
+const KYF=[{dx:60,dy:0},{dx:75,dy:-60},{dx:75,dy:60},{dx:100,dy:-80},{dx:100,dy:80},{dx:120,dy:-100},{dx:120,dy:100},{dx:140,dy:-70},{dx:140,dy:70},{dx:155,dy:-30},{dx:155,dy:30}];
+function drawPlayers(t,sp){const mx=W/2,my=FY+FH/2,wb=Math.sin(t/400)*1.5;if(sp<0){MZF.forEach((p,i)=>drawPlayer(mx+p.dx+Math.sin(t/300+i),my+p.dy+wb,'mizzou'));KYF.forEach((p,i)=>drawPlayer(mx+p.dx+Math.sin(t/300+i),my+p.dy+wb,'kentucky'));}else{MZF.forEach(p=>drawPlayer(mx+p.dx*0.85,my+p.dy*0.85+wb,'mizzou'));KYF.slice(1).forEach(p=>drawPlayer(mx+p.dx*0.6,my+p.dy+wb,'kentucky'));const rx=mx+60+(W-EZ/2-(mx+60))*Math.min(sp*1.3,1),ry=my+Math.sin(sp*Math.PI*3)*8;drawPlayer(rx,ry,'kentucky',sp<0.77?-0.3:sp*8);if(sp>=0.77){const a=Math.min((sp-0.77)*6,1);ctx.fillStyle=`rgba(0,50,160,${a*0.3})`;ctx.fillRect(W-EZ,FY,EZ,FH);}}}
+
+// ── German flag ───────────────────────────────────────────────────────────────
+function drawGermanFlag(hx,hy,t){
+  const fw=38,sh=11,sl=56;
+  const waveAmp=Math.sin(t/220)*6;
+  // Stick
+  ctx.strokeStyle='#7a5010';ctx.lineWidth=3;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(hx,hy);ctx.lineTo(hx,hy-sl);ctx.stroke();
+  const ty=hy-sl;
+  const stripes=['#111','#CC0000','#FFCE00'];
+  stripes.forEach((col,i)=>{
+    const sy=ty+i*sh;
+    ctx.beginPath();
+    ctx.moveTo(hx,sy);
+    // Top edge wavy
+    for(let xi=0;xi<=fw;xi+=3){
+      const wave=Math.sin(xi/fw*Math.PI*1.5+t/220)*waveAmp*(xi/fw);
+      ctx.lineTo(hx+xi,sy+wave);
+    }
+    // Bottom edge wavy (reversed)
+    for(let xi=fw;xi>=0;xi-=3){
+      const wave=Math.sin(xi/fw*Math.PI*1.5+t/220)*waveAmp*(xi/fw);
+      ctx.lineTo(hx+xi,sy+sh+wave);
+    }
+    ctx.closePath();
+    ctx.fillStyle=col;ctx.fill();
+    // Stripe dividers
+    ctx.strokeStyle='rgba(0,0,0,0.18)';ctx.lineWidth=0.5;ctx.stroke();
+  });
+  // Flagpole tip
+  ctx.fillStyle='#c8a020';ctx.beginPath();ctx.arc(hx,ty-2,3,0,Math.PI*2);ctx.fill();
+}
+
+// ── Arndt cartoon ─────────────────────────────────────────────────────────────
+function drawArndt(x,y,pose,t,drinkProg){
+  drinkProg=drinkProg||0;
+  const bop=Math.sin(t/600)*1.5;
+  const tremor=(pose==='sad'||pose==='despair')?Math.sin(t/110)*0.9:0;
+  const tx=x+tremor,ty=y;
+
+  // Table
+  ctx.fillStyle='#5c3317';rr(tx-70,ty-15,140,14,4);ctx.fill();
+  ctx.fillStyle='#7a4520';rr(tx-70,ty-15,140,6,3);ctx.fill();
+  ctx.fillStyle='#4a2810';ctx.fillRect(tx-65,ty,10,35);ctx.fillRect(tx+55,ty,10,35);
+  // Chair
+  ctx.fillStyle='#3a2010';ctx.fillRect(tx-28,ty-65,10,55);ctx.fillRect(tx+18,ty-65,10,55);ctx.fillRect(tx-30,ty-118,60,12);
+  ctx.fillStyle='#5c3a20';rr(tx-28,ty-80,56,16,4);ctx.fill();
+
+  // Beer mug — lifted during drinking
+  const mugTX=tx+35,mugTY=ty-46;
+  const mugMX=tx+8,mugMY=ty-163+bop;
+  let mugX,mugY,mugTilt;
+  if(drinkProg>0){
+    const p=drinkProg<0.5?ease(drinkProg*2):ease((1-drinkProg)*2);
+    mugX=lerp(mugTX,mugMX,p);mugY=lerp(mugTY,mugMY,p);
+    mugTilt=lerp(0,-0.85,drinkProg<0.5?ease(drinkProg*2):ease((1-drinkProg)*2));
+  }else{mugX=mugTX;mugY=mugTY;mugTilt=0;}
+
+  ctx.save();ctx.translate(mugX+13,mugY);ctx.rotate(mugTilt);
+  ctx.fillStyle='#F0C030';rr(-13,-14,26,28,4);ctx.fill();
+  ctx.fillStyle='rgba(0,0,0,0.15)';rr(3,-14,10,28,2);ctx.fill();
+  ctx.fillStyle=WHITE;rr(-15,-20,30,10,5);ctx.fill();
+  ctx.strokeStyle='#C8A020';ctx.lineWidth=3;ctx.beginPath();ctx.arc(16,-6,8,-Math.PI*0.7,Math.PI*0.7);ctx.stroke();
+  ctx.restore();
+
+  // Body
+  ctx.fillStyle=GOLD;rr(tx-28,ty-110+bop,56,50,8);ctx.fill();ctx.strokeStyle='#C8960A';ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle=BLACK;ctx.font='bold 18px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('M',tx,ty-87+bop);
+
+  ctx.lineCap='round';ctx.lineJoin='round';
+
+  // LEFT ARM: always holds German flag (except despair)
+  const flagWave=Math.sin(t/180)*5; // flag arm waves slightly
+  let flagHandX,flagHandY;
+
+  if(pose==='despair'){
+    // Both arms slumped on table — flag droops
+    ctx.strokeStyle=GOLD;ctx.lineWidth=14;
+    ctx.beginPath();ctx.moveTo(tx-24,ty-95+bop);ctx.quadraticCurveTo(tx-42,ty-52,tx-55,ty-16);ctx.stroke();
+    ctx.strokeStyle='#C8960A';ctx.lineWidth=2;ctx.stroke();
+    // Drooping flag at slumped hand
+    flagHandX=tx-55;flagHandY=ty-16;
+    drawGermanFlag(flagHandX,flagHandY+10,t); // flag drooping lower
+  } else {
+    // Left arm extended, holding flag up and to the side
+    flagHandX=tx-78+flagWave*0.3;
+    flagHandY=ty-112+bop+flagWave*0.5;
+    ctx.strokeStyle=GOLD;ctx.lineWidth=14;
+    ctx.beginPath();ctx.moveTo(tx-24,ty-95+bop);ctx.quadraticCurveTo(tx-55,ty-90+bop,flagHandX,flagHandY);ctx.stroke();
+    ctx.strokeStyle='#C8960A';ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle=SKIN;ctx.beginPath();ctx.arc(flagHandX,flagHandY,9,0,Math.PI*2);ctx.fill();
+    drawGermanFlag(flagHandX,flagHandY,t);
+  }
+
+  // RIGHT ARM
+  if(drinkProg>0){
+    // Follows beer mug
+    const p2=drinkProg<0.5?ease(drinkProg*2):ease((1-drinkProg)*2);
+    const armEndX=lerp(tx+55,mugX,p2),armEndY=lerp(ty-22,mugY,p2);
+    ctx.strokeStyle=GOLD;ctx.lineWidth=14;
+    ctx.beginPath();ctx.moveTo(tx+24,ty-95+bop);ctx.quadraticCurveTo((tx+24+armEndX)/2,(ty-95+bop+armEndY)/2-18,armEndX,armEndY);ctx.stroke();
+    ctx.strokeStyle='#C8960A';ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle=SKIN;ctx.beginPath();ctx.arc(armEndX,armEndY,9,0,Math.PI*2);ctx.fill();
+  } else if(pose==='sad'){
+    // Right hand on head
+    ctx.strokeStyle=GOLD;ctx.lineWidth=14;
+    ctx.beginPath();ctx.moveTo(tx+24,ty-95+bop);ctx.quadraticCurveTo(tx+58,ty-106+bop,tx+30,ty-152+bop);ctx.stroke();
+    ctx.strokeStyle='#C8960A';ctx.lineWidth=2;ctx.stroke();
+    ctx.fillStyle=SKIN;ctx.beginPath();ctx.arc(tx+30,ty-155+bop,9,0,Math.PI*2);ctx.fill();
+  } else if(pose==='despair'){
+    ctx.strokeStyle=GOLD;ctx.lineWidth=14;
+    ctx.beginPath();ctx.moveTo(tx+24,ty-95+bop);ctx.quadraticCurveTo(tx+42,ty-52,tx+52,ty-16);ctx.stroke();
+    ctx.strokeStyle='#C8960A';ctx.lineWidth=2;ctx.stroke();
+  }
+
+  // Neck
+  ctx.fillStyle=SKIN;ctx.fillRect(tx-10,ty-122+bop,20,16);
+  // Head
+  ctx.fillStyle=SKIN;ctx.beginPath();ctx.ellipse(tx,ty-150+bop,34,32,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle='rgba(0,0,0,0.15)';ctx.lineWidth=1.5;ctx.stroke();
+  // Hair
+  ctx.fillStyle='#2c1a0a';ctx.beginPath();ctx.ellipse(tx,ty-165+bop,34,20,0,Math.PI,0);ctx.fill();ctx.fillRect(tx-38,ty-165+bop,10,22);ctx.fillRect(tx+28,ty-165+bop,10,22);
+
+  const fy=ty-150+bop;
+
+  // Bags under eyes
+  ctx.strokeStyle='rgba(100,60,30,0.5)';ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(tx-15,fy-1,11,0.15,Math.PI-0.15);ctx.stroke();
+  ctx.beginPath();ctx.arc(tx+15,fy-1,11,0.15,Math.PI-0.15);ctx.stroke();
+
+  // Droopy eyebrows — very sad, inner corners sharply raised
+  ctx.strokeStyle='#2c1a0a';ctx.lineWidth=3.5;ctx.lineCap='round';
+  ctx.beginPath();ctx.moveTo(tx-25,fy-11);ctx.quadraticCurveTo(tx-17,fy-26,tx-6,fy-20);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(tx+6,fy-20);ctx.quadraticCurveTo(tx+17,fy-26,tx+25,fy-11);ctx.stroke();
+
+  // Eyes
+  if(drinkProg>0.25&&drinkProg<0.8){
+    // Squeezed shut — curved lines downward (not a smile!)
+    ctx.strokeStyle='#2c1a0a';ctx.lineWidth=2.5;
+    ctx.beginPath();ctx.moveTo(tx-21,fy-10);ctx.quadraticCurveTo(tx-15,fy-6,tx-9,fy-10);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(tx+9,fy-10);ctx.quadraticCurveTo(tx+15,fy-6,tx+21,fy-10);ctx.stroke();
+  } else if(pose==='despair'){
+    ctx.strokeStyle='#2c1a0a';ctx.lineWidth=2;
+    [[tx-15,fy-8],[tx+15,fy-8]].forEach(([ex,ey])=>{ctx.beginPath();ctx.moveTo(ex-5,ey-5);ctx.lineTo(ex+5,ey+5);ctx.moveTo(ex+5,ey-5);ctx.lineTo(ex-5,ey+5);ctx.stroke();});
+  } else {
+    ctx.fillStyle=WHITE;ctx.beginPath();ctx.ellipse(tx-15,fy-8,10,11,0,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.ellipse(tx+15,fy-8,10,11,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#3a2808';ctx.beginPath();ctx.ellipse(tx-15,fy-5,7,8,0,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.ellipse(tx+15,fy-5,7,8,0,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle=BLACK;ctx.beginPath();ctx.arc(tx-15,fy-4,3.5,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(tx+15,fy-4,3.5,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle=WHITE;ctx.beginPath();ctx.arc(tx-13,fy-7,2,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(tx+17,fy-7,2,0,Math.PI*2);ctx.fill();
+    // Watery glimmer
+    ctx.fillStyle='rgba(120,190,255,0.65)';ctx.beginPath();ctx.ellipse(tx-15,fy+1,8,3,0,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.ellipse(tx+15,fy+1,8,3,0,0,Math.PI*2);ctx.fill();
+    // Streaming tears
+    for(let i=0;i<3;i++){const ph=(t/340+i*0.75)%1,tearY=fy+4+ph*30,al=ph<0.8?0.85:0.85*(1-ph)/0.2,sz=lerp(4,2,ph);ctx.fillStyle=`rgba(100,170,255,${al})`;ctx.beginPath();ctx.arc(tx-22+i*0.4,tearY,sz,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(tx+22-i*0.4,tearY,sz,0,Math.PI*2);ctx.fill();}
+  }
+
+  // MOUTH — genuine frown: corners DOWN, middle UP
+  ctx.strokeStyle='#2c1a0a';ctx.lineWidth=3;ctx.lineCap='round';
+  if(drinkProg>0.25&&drinkProg<0.8){
+    // Open mouth, grimacing while drinking
+    ctx.fillStyle='#2c1a0a';ctx.beginPath();ctx.ellipse(tx,fy+18,7,5,0,0,Math.PI*2);ctx.fill();
+  } else if(pose==='despair'){
+    // Deep frown, corners pulled all the way down
+    ctx.beginPath();
+    ctx.moveTo(tx-16,fy+24);
+    ctx.bezierCurveTo(tx-10,fy+12,tx+10,fy+12,tx+16,fy+24);
+    ctx.stroke();
+    // Chin quiver lines
+    ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(tx-16,fy+24);ctx.lineTo(tx-18,fy+28);ctx.moveTo(tx+16,fy+24);ctx.lineTo(tx+18,fy+28);ctx.stroke();
+  } else {
+    // FROWN — endpoints low (corners down), control points high (middle up)
+    // This creates an arc that opens DOWNWARD = sad face
+    ctx.beginPath();
+    ctx.moveTo(tx-16,fy+24);
+    ctx.bezierCurveTo(tx-8,fy+12,tx+8,fy+12,tx+16,fy+24);
+    ctx.stroke();
+    // Corner down-ticks (really sells the sadness)
+    ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(tx-16,fy+24);ctx.lineTo(tx-18,fy+27);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(tx+16,fy+24);ctx.lineTo(tx+18,fy+27);ctx.stroke();
+  }
+
+  // Stress lines
+  if(pose==='sad'){ctx.strokeStyle='rgba(180,80,40,0.38)';ctx.lineWidth=1.5;[[tx-46,fy-22,-0.55],[tx+46,fy-22,0.55],[tx-38,fy-38,-0.25],[tx+38,fy-38,0.25]].forEach(([lx,ly,ang])=>{ctx.save();ctx.translate(lx,ly);ctx.rotate(ang);ctx.beginPath();ctx.moveTo(-6,0);ctx.lineTo(6,0);ctx.stroke();ctx.restore();});}
+}
+
+function drawSuite(t,pose,drinkProg){
+  ctx.fillStyle=SUITE_BG;ctx.fillRect(0,SY,W,SH);
+  ctx.fillStyle='#141820';ctx.fillRect(0,SY+SH*0.58,W,SH*0.42);
+  ctx.fillStyle='#0a0d14';ctx.fillRect(0,SY,W,8);
+  ctx.strokeStyle='#2a3050';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(0,SY+8);ctx.lineTo(W,SY+8);ctx.stroke();
+  ctx.font='10px Arial';ctx.textAlign='right';ctx.fillStyle='rgba(255,255,255,0.18)';ctx.textBaseline='top';ctx.fillText('SUITE 101',W-10,SY+10);
+  drawArndt(165,SY+SH-58,pose,t,drinkProg);
+  ct('ARNDT',LT_GRAY,165,H-16,12,true);
+}
+
+function drawScoreboard(){
+  ctx.fillStyle='#0d1117';ctx.fillRect(0,0,W,FY);ctx.fillStyle=DARK_GOLD;ctx.fillRect(0,0,W,4);
+  ct('MIZZOU',GOLD,180,17,13,true);ct(mizzouSc,GOLD,180,36,22,true);ct('vs',WHITE,W/2,27,15,true);
+  ct('KENTUCKY',KY_LIGHT,W-180,17,13,true);ct(kySc,KY_LIGHT,W-180,36,22,true);
+  ct('STREAK: '+score,score>0?GOLD:LT_GRAY,W/2,43,12,true);ct('ROUND '+round,LT_GRAY,W/2,22,11);
+}
+function drawSlider(timeRatio){
+  const sw=SRx-SLx;ctx.fillStyle='#1a2035';rr(SLx,SlY-14,sw,28,14);ctx.fill();ctx.strokeStyle='#2a3050';ctx.lineWidth=1.5;ctx.stroke();
+  if(timeRatio!==undefined){const bc=timeRatio>0.5?GOLD:timeRatio>0.25?'#ff8800':RED;ctx.fillStyle='rgba(255,255,255,0.07)';rr(SLx,SlY+20,sw,8,4);ctx.fill();ctx.fillStyle=bc;rr(SLx,SlY+20,sw*timeRatio,8,4);ctx.fill();}
+  const tw=tgtR-tgtL,g=ctx.createLinearGradient(tgtL,0,tgtR,0);g.addColorStop(0,'#c89010');g.addColorStop(0.5,GOLD);g.addColorStop(1,'#c89010');ctx.fillStyle=g;rr(tgtL,SlY-14,tw,28,7);ctx.fill();ctx.strokeStyle='rgba(255,200,0,0.35)';ctx.lineWidth=1;ctx.stroke();
+  ctx.font='bold 11px Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=BLACK;ctx.fillText('DRINK ZONE',tgtL+tw/2,SlY);
+  ctx.shadowColor='rgba(255,255,255,0.9)';ctx.shadowBlur=10;ctx.fillStyle=WHITE;rr(sliderPos-5,SlY-22,10,44,5);ctx.fill();ctx.shadowBlur=0;
+}
+
+function drawGameScreen(t){
+  drawCrowd(t);drawField();const sp=scoreAnimT>=0?(t-scoreAnimT)/2200:-1;drawPlayers(t,sp);drawScoreboard();
+  if(flashAlpha>0){ctx.fillStyle=`rgba(180,0,0,${flashAlpha})`;ctx.fillRect(0,FY,W,FH);flashAlpha=Math.max(0,flashAlpha-0.014);}
+  let pose='sad',drinkProg=0;
+  if(state==='drink_success'){pose='drinking';drinkProg=Math.min((t-stateStart)/1800,1);}
+  if(state==='gameover')pose='despair';
+  drawSuite(t,pose,drinkProg);
+  const xMid=(320+W)/2,yTop=SY+36;
+  if(state==='scoring'){const el=(t-stateStart)/1000,bop=Math.sin(el*9)*3*(1-Math.min(el,1));ct('TOUCHDOWN KENTUCKY!',KY_LIGHT,xMid,yTop+bop,28,true,true);ct('Kentucky scores!',WHITE,xMid,yTop+42,16);ct('Get ready to stop the slider...',LT_GRAY,xMid,yTop+68,14);}
+  else if(state==='playing'){const el=(t-stateStart)/1000,tr=Math.max(0,(TIME_LIMIT-el)/TIME_LIMIT),rem=Math.ceil(Math.max(0,TIME_LIMIT-el)),tc=tr>0.5?GOLD:tr>0.25?'#ff8800':RED;ct('STOP THE SLIDER!',GOLD,xMid,yTop+4,28,true,true);ct(rem+'',tc,xMid,yTop+46,40,true,true);ct('seconds remaining',LT_GRAY,xMid,yTop+84,13);drawSlider(tr);ct('SPACE or CLICK',WHITE,xMid,SlY+38,15,true);}
+  else if(state==='drink_success'){ct('ARNDT DRINKS!',GREEN,xMid,yTop+4,28,true,true);ct('(he hates every second of it)',LT_GRAY,xMid,yTop+42,14);ct('Streak: '+score,GOLD,xMid,yTop+68,20,true);drawSlider();}
+}
+function drawMenu(t){
+  ctx.fillStyle=DARK_BG;ctx.fillRect(0,0,W,H);drawCrowd(t);drawField();drawPlayers(t,-1);drawScoreboard();
+  ctx.fillStyle='rgba(0,0,0,0.55)';ctx.fillRect(0,FY,W,FH);ct('MISSOURI MISERY',GOLD,W/2,FY+70,54,true,true);ct("The official drinking game of Arndt's suffering",WHITE,W/2,FY+132,17,false,true);
+  ctx.fillStyle='rgba(0,0,0,0.55)';rr(W/2-210,FY+157,420,78,10);ctx.fill();ctx.strokeStyle=DARK_GOLD;ctx.lineWidth=1.5;ctx.stroke();
+  ct('Kentucky scores → slider starts → 5 seconds to stop it in the gold zone',LT_GRAY,W/2,FY+182,13);ct('Miss the zone OR time runs out = game over',LT_GRAY,W/2,FY+204,13);ct('SPACE or CLICK to Start',GOLD,W/2,FY+245,22,true,true);
+  drawSuite(t,'sad',0);ct('L — Leaderboard',LT_GRAY,165,H-18,13);
+}
+function drawGameoverScreen(t){
+  ctx.fillStyle=DARK_BG;ctx.fillRect(0,0,W,H);drawCrowd(t);drawField();drawPlayers(t,-1);drawScoreboard();
+  ctx.fillStyle='rgba(0,0,0,0.62)';ctx.fillRect(0,FY,W,FH);ct('GAME OVER',RED,W/2,FY+65,56,true,true);ct('Arndt lasted '+score+' round'+(score===1?'':'s')+'.',WHITE,W/2,FY+138,17,false,true);
+  drawSuite(t,'despair',0);
+  const xMid=(320+W)/2;
+  ct('Your name:',GOLD,xMid,SY+54,15);ctx.fillStyle=WHITE;rr(xMid-150,SY+66,300,40,7);ctx.fill();
+  ctx.font='bold 20px Arial';ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillStyle=BLACK;ctx.fillText(nameBuf+'|',xMid-138,SY+86);
+  ct('ENTER to save   ·   SPACE to play again',LT_GRAY,xMid,SY+120,13);
+  ct('TOP SCORES',GOLD,xMid,SY+150,13,true);ctx.strokeStyle=DARK_GOLD;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(xMid-130,SY+162);ctx.lineTo(xMid+130,SY+162);ctx.stroke();
+  if(!lb.length){ct('—',LT_GRAY,xMid,SY+186,13);}else{lb.slice(0,5).forEach((e,i)=>{ct(`${i+1}. ${e.name}  ${e.score}r`,i===0?GOLD:LT_GRAY,xMid,SY+180+i*26,13,i===0);});}
+}
+function drawLeaderboardScreen(){
+  ctx.fillStyle='#070c14';ctx.fillRect(0,0,W,H);ct('LEADERBOARD',GOLD,W/2,54,44,true,true);
+  ctx.strokeStyle=DARK_GOLD;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(80,86);ctx.lineTo(W-80,86);ctx.stroke();
+  if(!lb.length){ct('No scores yet — be the first!',LT_GRAY,W/2,300,24,true);}
+  else{lb.slice(0,10).forEach((e,i)=>{const color=i===0?GOLD:i<3?LT_GRAY:WHITE,rank=['1st','2nd','3rd'][i]||(i+1)+'.',y=108+i*46;ctx.font=(i===0?'bold ':'')+20+'px Arial';ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillStyle=color;ctx.fillText(rank,160,y);ctx.fillText(e.name,235,y);ctx.textAlign='right';ctx.fillText(e.score+' round'+(e.score===1?'':'s'),W-160,y);if(i<lb.length-1){ctx.strokeStyle='rgba(255,255,255,0.06)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(120,y+23);ctx.lineTo(W-120,y+23);ctx.stroke();}});}
+  ctx.strokeStyle=DARK_GOLD;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(80,H-68);ctx.lineTo(W-80,H-68);ctx.stroke();ct('SPACE to play again   ·   ESC for menu',LT_GRAY,W/2,H-42,16);
+}
+
+function startRound(){
+  round++;kySc+=[7,7,3,6][Math.floor(Math.random()*4)];
+  sliderSpd=Math.min(4+round*1.8,20);tgtW=Math.max(150-round*18,28);
+  const margin=55;tgtL=SLx+margin+Math.random()*(SRx-SLx-margin*2-tgtW);tgtR=tgtL+tgtW;
+  sliderPos=SLx;sliderDir=1;scoreAnimT=performance.now();state='scoring';stateStart=scoreAnimT;flashAlpha=0.5;
+}
+function update(now){
+  const el=(now-stateStart)/1000;
+  if(state==='scoring'){if(el>2.2){state='playing';stateStart=now;}}
+  else if(state==='playing'){sliderPos+=sliderSpd*sliderDir;if(sliderPos>=SRx){sliderPos=SRx;sliderDir=-1;}if(sliderPos<=SLx){sliderPos=SLx;sliderDir=1;}if(el>=TIME_LIMIT){state='gameover';nameBuf='';saveScore(null);}}
+  else if(state==='drink_success'){if(el>2)startRound();}
+}
+function stop(){if(state!=='playing')return;if(sliderPos>=tgtL&&sliderPos<=tgtR){score++;state='drink_success';stateStart=performance.now();}else{state='gameover';nameBuf='';saveScore(null);}}
+
+document.addEventListener('keydown',e=>{
+  if(state==='menu'){if(e.code==='Space'){e.preventDefault();initGame();startRound();}if(e.key.toLowerCase()==='l')state='leaderboard';}
+  else if(state==='playing'){if(e.code==='Space'){e.preventDefault();stop();}}
+  else if(state==='gameover'){
+    if(e.key==='Enter'&&nameBuf.trim()){if(lb.length&&lb[0].name==='Anonymous'){lb[0].name=nameBuf.trim();saveLB(lb);}state='leaderboard';}
+    else if(e.key==='Backspace')nameBuf=nameBuf.slice(0,-1);
+    else if(e.key.length===1&&nameBuf.length<22)nameBuf+=e.key;
+    if(e.code==='Space'){e.preventDefault();if(nameBuf.trim()&&lb.length&&lb[0].name==='Anonymous'){lb[0].name=nameBuf.trim();saveLB(lb);}initGame();startRound();}
+  }
+  else if(state==='leaderboard'){if(e.code==='Space'){e.preventDefault();initGame();startRound();}if(e.key==='Escape')state='menu';}
+});
+canvas.addEventListener('click',()=>{if(state==='playing')stop();else if(state==='menu'){initGame();startRound();}});
+
+function loop(now){update(now);if(state==='menu')drawMenu(now);else if(state==='leaderboard')drawLeaderboardScreen();else if(state==='gameover')drawGameoverScreen(now);else drawGameScreen(now);requestAnimationFrame(loop);}
+lb=loadLB();state='menu';initGame();requestAnimationFrame(loop);
+
+</script>
+</body>
+</html>
